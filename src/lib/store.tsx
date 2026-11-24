@@ -19,12 +19,67 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<DB>(seed);
   const [ready, setReady] = useState(false);
 
+  const pendingMutationsRef = useRef<((db: DB) => void)[]>([]);
+  const isFlushingRef = useRef(false);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flush = async () => {
+    if (timeoutRef.current) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+    if (isFlushingRef.current) {
+      timeoutRef.current = setTimeout(() => void flush(), 300);
+      return;
+    }
+    if (pendingMutationsRef.current.length === 0) return;
+
+    // Retira o lote acumulado de mutações da fila
+    const batch = [...pendingMutationsRef.current];
+    pendingMutationsRef.current = [];
+    isFlushingRef.current = true;
+
+    const repo = getRepository();
+    const compositeMutation = (draft: DB) => {
+      for (const m of batch) {
+        try {
+          m(draft);
+        } catch (e) {
+          console.error("Erro ao aplicar mutação:", e);
+        }
+      }
+    };
+
+    try {
+      if (repo.update) {
+        await repo.update(compositeMutation);
+      } else {
+        const next = structuredClone(repo.load());
+        compositeMutation(next);
+        repo.save(next);
+      }
+    } catch (err) {
+      console.error("Erro ao sincronizar com Firebase:", err);
+      // Mantém as mutações na fila para tentar novamente em vez de perder o que foi digitado
+      pendingMutationsRef.current = [...batch, ...pendingMutationsRef.current];
+    } finally {
+      isFlushingRef.current = false;
+      if (pendingMutationsRef.current.length > 0) {
+        timeoutRef.current = setTimeout(() => void flush(), 300);
+      }
+    }
+  };
+
   useEffect(() => {
     const repo = getRepository();
 
     let unsub: (() => void) | undefined;
     if (repo.subscribe) {
       unsub = repo.subscribe((remoteDb) => {
+        // Se houver digitação ou envio em andamento, não deixa o Firebase sobrescrever a tela
+        if (pendingMutationsRef.current.length > 0 || isFlushingRef.current) {
+          return;
+        }
         setDb(migrate(remoteDb));
       });
     }
@@ -45,42 +100,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setReady(true);
     }
 
+    const handleBeforeUnload = () => {
+      void flush();
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+
     return () => {
       if (unsub) unsub();
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      void flush();
     };
   }, []);
 
-  const pendingRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const update = (fn: (db: DB) => void) => {
+    // 1. Atualização visual instantânea
     setDb((prev) => {
       const optimistic = structuredClone(prev);
       fn(optimistic);
       return optimistic;
     });
 
-    const repo = getRepository();
-    if (pendingRef.current) clearTimeout(pendingRef.current);
-    pendingRef.current = setTimeout(() => {
-      if (repo.update) {
-repo.update(fn).catch((err) => {
-  console.error("Erro na transação do Firebase:", err);
-  setDb(migrate(repo.load()));
-  toast.error(
-    err instanceof Error && err.message
-      ? `Erro ao salvar: ${err.message}`
-      : "Sem permissão para salvar. Peça ao diretor para conferir seu acesso.",
-  );
-});
-      } else {
-        setDb((prev) => {
-          const next = structuredClone(prev);
-          fn(next);
-          repo.save(next);
-          return next;
-        });
-      }
-    }, 3000);
+    // 2. Acumula a ação na fila (não descarta nada do que foi selecionado ou digitado)
+    pendingMutationsRef.current.push(fn);
+
+    // 3. Salva em 800ms ou imediatamente ao sair da tela/trocar de aba
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    timeoutRef.current = setTimeout(() => {
+      void flush();
+    }, 800);
   };
 
   const refresh = () => setDb(migrate(getRepository().load()));
