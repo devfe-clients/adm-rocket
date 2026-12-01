@@ -243,7 +243,7 @@ function Finance() {
                         <td className={td}><Sel value={x.type} onChange={(v) => s((r) => { r.type = v; })} options={[{ value: "Despesa", label: "Despesa" }, { value: "Investimento", label: "Investimento" }]} /></td>
                         <td className={td}><PaidToggle paid={x.paid} onToggle={() => s((r) => { r.paid = !r.paid; })} /></td>
                         <td className={td}>
-                          <button onClick={() => update((d) => { d.payables = d.payables.filter((y) => y.id !== x.id); })} className="p-2 text-muted-foreground hover:text-destructive" aria-label="Remover">
+                          <button onClick={() => { if (window.confirm(`Excluir "${x.name || "conta sem nome"}"?`)) update((d) => { d.payables = d.payables.filter((y) => y.id !== x.id); }); }} className="p-2 text-muted-foreground hover:text-destructive" aria-label="Remover">
                             <Trash2 className="size-4" />
                           </button>
                         </td>
@@ -320,7 +320,7 @@ function Finance() {
                         </td>
                         <td className={td}><PaidToggle paid={x.paid} onToggle={() => s((r) => { r.paid = !r.paid; })} /></td>
                         <td className={td}>
-                          <button onClick={() => update((d) => { d.receivables = d.receivables.filter((y) => y.id !== x.id); })} className="p-2 text-muted-foreground hover:text-destructive" aria-label="Remover">
+                          <button onClick={() => { if (window.confirm(`Excluir "${x.client || "recebimento sem nome"}"?`)) update((d) => { d.receivables = d.receivables.filter((y) => y.id !== x.id); }); }} className="p-2 text-muted-foreground hover:text-destructive" aria-label="Remover">
                             <Trash2 className="size-4" />
                           </button>
                         </td>

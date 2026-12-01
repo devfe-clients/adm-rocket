@@ -62,10 +62,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       failuresRef.current = 0;
       toast.dismiss("sync-error");
     } catch (err) {
-      console.error("Erro ao sincronizar com Firebase:", err);
-      failuresRef.current += 1;
-      pendingMutationsRef.current = [...batch, ...pendingMutationsRef.current];
-      toast.error("Não foi possível salvar no servidor. Não feche a página, vamos tentar de novo.", { id: "sync-error" });
+      const code = (err as { code?: string })?.code ?? "";
+      console.error("Erro ao sincronizar com Firebase:", code, err);
+      if (code === "permission-denied" || code === "invalid-argument") {
+        // Tentar de novo nunca vai funcionar e travaria todas as edições seguintes.
+        failuresRef.current = 0;
+        setDb(migrate(repo.load()));
+        toast.error(`Alteração recusada pelo servidor (${code}). A tela voltou ao que está salvo. Se estava excluindo vários itens, faça em partes.`, { id: "sync-error", duration: 15000 });
+      } else {
+        failuresRef.current += 1;
+        pendingMutationsRef.current = [...batch, ...pendingMutationsRef.current];
+        toast.error(`Não foi possível salvar no servidor (${code || "erro de rede"}). Não feche a página, vamos tentar de novo.`, { id: "sync-error" });
+      }
     } finally {
       isFlushingRef.current = false;
       if (pendingMutationsRef.current.length > 0) {

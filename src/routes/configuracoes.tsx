@@ -1,6 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X, Download } from "lucide-react";
+import { doc, getDoc } from "firebase/firestore";
+import { toast } from "sonner";
+import { firestore } from "@/services/firebase";
+import type { DB } from "@/lib/types";
 import { NoAccess, PageHeader } from "@/components/AppShell";
 import { Num, Sel, Txt } from "@/components/fields";
 import { Button } from "@/components/ui/button";
@@ -24,8 +28,37 @@ function SettingsPage() {
   const [co, setCo] = useState("");
   const [rc, setRc] = useState("");
   const [selCo, setSelCo] = useState<string>("geral");
+    const [backingUp, setBackingUp] = useState(false);
   if (!isDirector) return <NoAccess />;
   const s = db.settings;
+
+    const baixarBackup = async () => {
+    setBackingUp(true);
+    try {
+      // Lê direto do servidor (não da tela), para refletir o que está salvo de verdade
+      const snap = await getDoc(doc(firestore, "rocket-gestao/db-v1"));
+      if (!snap.exists()) { toast.error("Não encontrei os dados no servidor."); return; }
+      const data = snap.data() as DB;
+      const resumo = data.companies.map((c) => {
+        const n = (l: { companyId: string }[]) => l.filter((x) => x.companyId === c.id).length;
+        return `${c.short}: ${n(data.payables)} contas, ${n(data.receivables)} receb., ${n(data.events)} eventos`;
+      }).join(" · ");
+      const kb = Math.round(JSON.stringify(data).length / 1024);
+      const stamp = new Date().toLocaleString("sv-SE").slice(0, 16).replace(/[ :]/g, "-");
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `rocket-backup-${stamp}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast.success(`Backup baixado (~${kb} KB de 1.024 KB). ${resumo}`, { duration: 15000 });
+    } catch (e) {
+      console.error("Erro no backup:", e);
+      toast.error("Não foi possível gerar o backup. Tente de novo.");
+    } finally {
+      setBackingUp(false);
+    }
+  };
 
   const currentRevenueCats = selCo === "geral"
     ? (s.revenueCategories ?? [])
@@ -37,6 +70,16 @@ function SettingsPage() {
   return (
     <div className="max-w-3xl space-y-4">
       <PageHeader title="Configurações" />
+            {dataProvider === "firebase" && (
+        <Card title="Backup dos dados">
+          <Row label="Baixar cópia de segurança" hint="Gera um arquivo com tudo o que está salvo no servidor. Guarde no Drive ou no e-mail, de preferência toda sexta e no fechamento do mês.">
+            <Button variant="outline" disabled={backingUp} onClick={() => void baixarBackup()}>
+              <Download /> {backingUp ? "Gerando..." : "Baixar backup"}
+            </Button>
+          </Row>
+          <p className="mt-3 text-xs text-muted-foreground">O sistema também guarda sozinho uma cópia por hora de uso dentro do Firebase.</p>
+        </Card>
+      )}
       <Card title="Conferência de bar">
         <Row label="Contagem detalhada garrafa a garrafa" hint="Desligado = lançamento consolidado do custo do bar por evento.">
           <Switch checked={s.barMode === "detalhado"} onCheckedChange={(v) => update((d) => { d.settings.barMode = v ? "detalhado" : "consolidado"; })} />

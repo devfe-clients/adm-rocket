@@ -17,16 +17,19 @@ let cache: DB | null = null;
 let unsub: Unsubscribe | null = null;
 const subscribers = new Set<(db: DB) => void>();
 
+let lastBackupKey = "";
+
 export async function saveSafetyBackup(db: DB): Promise<void> {
   try {
-    const today = new Date().toISOString().slice(0, 10);
-    const backupRef = doc(firestore, "rocket-gestao", `backup-${today}`);
-    if ((await getDoc(backupRef)).exists()) return; // 1 por dia, nunca sobrescreve
-    await setDoc(backupRef, {
-      ...db,
-      _backupDate: today,
-      _lastBackupAt: new Date().toISOString(),
-    });
+    const now = new Date();
+    // 1 cópia por hora (horário local), ex.: 2026-12-01-14. Nunca sobrescreve.
+    const key = now.toLocaleString("sv-SE").slice(0, 13).replace(/[ :]/g, "-");
+    if (key === lastBackupKey) return;
+    const backupRef = doc(firestore, "rocket-gestao", `backup-${key}`);
+    if (!(await getDoc(backupRef)).exists()) {
+      await setDoc(backupRef, { ...db, _backupDate: key, _lastBackupAt: now.toISOString() });
+    }
+    lastBackupKey = key;
   } catch (err) {
     console.warn("Aviso silencioso: falha ao gravar backup diário no Firebase:", err);
   }
@@ -76,16 +79,22 @@ export const firebaseRepository: Repository = {
   async update(mutator: (draft: DB) => void): Promise<DB> {
     const ref = doc(firestore, DOC_PATH);
 
-    const updated = await runTransaction(firestore, async (transaction) => {
+    const { next: updated, before } = await runTransaction(firestore, async (transaction) => {
       const snap = await transaction.get(ref);
       const serverData = snap.exists() ? migrate(snap.data() as DB) : (cache ?? seed());
+      const before = structuredClone(serverData);
       const next = structuredClone(serverData);
       mutator(next);
       transaction.set(ref, next);
-      return next;
+      return { next, before };
     });
 
     cache = updated;
+
+    // Guarda o estado de ANTES desta gravação (no máximo 1 cópia por hora).
+    if (before.payables.length + before.receivables.length + before.events.length > 0) {
+      void saveSafetyBackup(before);
+    }
 
     subscribers.forEach((cb) => {
       try {
