@@ -16,7 +16,7 @@ const NAV = [
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { db, update, user, isDirector } = useStore();
+  const { db, update, user, isDirector, ready } = useStore();
   const { signOut } = useAuth();
   const { pathname } = useLocation();
   const items = NAV.filter((n) => !n.director || isDirector);
@@ -72,7 +72,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </header>
 
-      <main className="flex-1 min-w-0 p-4 pb-24 md:p-8">{user && children}</main>
+      <main className="flex-1 min-w-0 p-4 pb-24 md:p-8">{user && (ready ? children : <p className="text-muted-foreground">Carregando dados...</p>)}</main>
 
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 grid border-t bg-card" style={{ gridTemplateColumns: `repeat(${items.length}, 1fr)` }}>
         {items.map((n) => (

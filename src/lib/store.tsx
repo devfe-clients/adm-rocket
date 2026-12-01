@@ -22,6 +22,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const pendingMutationsRef = useRef<((db: DB) => void)[]>([]);
   const isFlushingRef = useRef(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const failuresRef = useRef(0);
 
   const flush = async () => {
     if (timeoutRef.current) {
@@ -58,14 +59,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         compositeMutation(next);
         repo.save(next);
       }
+      failuresRef.current = 0;
+      toast.dismiss("sync-error");
     } catch (err) {
       console.error("Erro ao sincronizar com Firebase:", err);
-      // Mantém as mutações na fila para tentar novamente em vez de perder o que foi digitado
+      failuresRef.current += 1;
       pendingMutationsRef.current = [...batch, ...pendingMutationsRef.current];
+      toast.error("Não foi possível salvar no servidor. Não feche a página, vamos tentar de novo.", { id: "sync-error" });
     } finally {
       isFlushingRef.current = false;
       if (pendingMutationsRef.current.length > 0) {
-        timeoutRef.current = setTimeout(() => void flush(), 300);
+        const wait = failuresRef.current === 0 ? 300 : Math.min(30000, 2000 * 2 ** Math.min(failuresRef.current, 4));
+        timeoutRef.current = setTimeout(() => void flush(), wait);
       }
     }
   };
@@ -92,8 +97,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })
         .catch((e) => {
           console.error("Falha ao hidratar Firebase:", e);
-          setDb(migrate(repo.load()));
-          setReady(true);
+          // Não cai para dados de exemplo: a tela abriria vazia como se tudo tivesse sumido
+          toast.error("Não foi possível carregar os dados. Recarregue a página; nada foi apagado.");
         });
     } else {
       setDb(migrate(repo.load()));
@@ -113,7 +118,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const update = (fn: (db: DB) => void) => {
-    // 1. Atualização visual instantânea
+  if (!ready) { toast.error("Dados ainda não carregados. Nada foi salvo."); return; }    // 1. Atualização visual instantânea
     setDb((prev) => {
       const optimistic = structuredClone(prev);
       fn(optimistic);

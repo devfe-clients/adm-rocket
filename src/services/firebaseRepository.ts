@@ -17,11 +17,11 @@ let cache: DB | null = null;
 let unsub: Unsubscribe | null = null;
 const subscribers = new Set<(db: DB) => void>();
 
-async function saveSafetyBackup(db: DB, isDirector = false): Promise<void> {
-  if (!isDirector) return;
+export async function saveSafetyBackup(db: DB): Promise<void> {
   try {
     const today = new Date().toISOString().slice(0, 10);
     const backupRef = doc(firestore, "rocket-gestao", `backup-${today}`);
+    if ((await getDoc(backupRef)).exists()) return; // 1 por dia, nunca sobrescreve
     await setDoc(backupRef, {
       ...db,
       _backupDate: today,
@@ -35,8 +35,11 @@ async function saveSafetyBackup(db: DB, isDirector = false): Promise<void> {
 async function hydrate(): Promise<void> {
   const ref = doc(firestore, DOC_PATH);
   const snap = await getDoc(ref);
-  if (snap.exists()) {
+   if (snap.exists()) {
     cache = migrate(snap.data() as DB);
+    if (cache.payables.length + cache.receivables.length + cache.events.length > 0) {
+      void saveSafetyBackup(structuredClone(cache));
+    }
   } else {
     cache = seed();
     await setDoc(ref, cache);
@@ -67,9 +70,8 @@ export const firebaseRepository: Repository = {
   load(): DB {
     return cache ?? seed();
   },
-  save(db: DB): void {
-    cache = db;
-    void setDoc(doc(firestore, DOC_PATH), db);
+  save(): void {
+    throw new Error("save() desativado: use update() (transação). Gravar o documento inteiro pode apagar dados.");
   },
   async update(mutator: (draft: DB) => void): Promise<DB> {
     const ref = doc(firestore, DOC_PATH);

@@ -26,13 +26,14 @@ function EventsPage() {
 
   const create = () => {
     const id = uid();
-    update((d) => { d.events.push({ id, companyId: p.company !== "all" ? p.company : (visibleCompanies[0]?.id ?? db.companies[0]!.id), name: "Novo evento", date: new Date().toISOString().slice(0, 10), partner: "", houseShare: 0.5, cashiers: [], boxes: [], costs: [], bar: [], courtesies: [], barConsolidated: 0 }); });
+    update((d) => { d.events.push({ id, companyId: p.company !== "all" ? p.company : (visibleCompanies[0]?.id ?? db.companies[0]!.id), name: "Novo evento", date: new Date().toLocaleDateString("sv-SE"), partner: "", houseShare: 0.5, cashiers: [], boxes: [], costs: [], bar: [], courtesies: [], barConsolidated: 0 }); });
     nav({ to: "/eventos/$id", params: { id } });
   };
 
   return (
     <div>
-      <PageHeader title="Eventos" subtitle="Gestão e fechamento"><PeriodFilter {...p} /><Button onClick={create} className="w-full md:w-auto"><Plus /> Novo evento</Button></PageHeader>
+      <PageHeader title="Eventos" subtitle="Gestão e fechamento"><PeriodFilter {...p} /><Button onClick={create} disabled={p.company === "all" && visibleCompanies.length > 1} className="w-full md:w-auto">
+<Plus /> Novo evento</Button></PageHeader>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {list.map((e) => { const d = eventDRE(e, db.settings); return (
           <Link key={e.id} to="/eventos/$id" params={{ id: e.id }} className={cn("rounded-xl border bg-card p-4 hover:border-primary transition-colors", d.profit < 0 && "border-destructive/50")}>

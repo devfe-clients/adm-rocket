@@ -43,7 +43,8 @@ function Finance() {
   const p = usePeriod();
   const companies = visibleCompanies.filter((c) => c.id !== "eventos").map((c) => ({ value: c.id, label: c.short }));
   const defCo = p.company !== "all" ? p.company : (companies[0]?.value ?? db.companies[0]!.id);
-  const today = new Date().toISOString().slice(0, 10);
+  const needCompany = p.company === "all" && companies.length > 1;
+  const today = new Date().toLocaleDateString("sv-SE"); // data local, AAAA-MM-DD
 
   const [payFilter, setPayFilter] = useState<QuickFilter>("todos");
   const [recFilter, setRecFilter] = useState<QuickFilter>("todos");
@@ -60,13 +61,22 @@ function Finance() {
     return true;
   };
 
+  // Data padrão de lançamento novo: cai dentro do período que está na tela
+  const now = new Date();
+  const isCurrentMonth = p.month === now.getMonth() + 1 && p.year === now.getFullYear();
+  const defaultDate = hasCustomDate
+    ? (startDate && today < startDate ? startDate : endDate && today > endDate ? endDate : today)
+    : p.month === "all" || isCurrentMonth
+      ? today
+      : `${p.year}-${String(p.month).padStart(2, "0")}-01`;
+
   // Se tiver data personalizada preenchida, filtra pelo intervalo; se não, filtra pelo mês selecionado
   const allPays = db.payables
-    .filter((x) => p.matchCompany(x.companyId) && (hasCustomDate ? matchCustomPeriod(x.due) : inPeriod(x.due, p.month, p.year)))
+    .filter((x) => p.matchCompany(x.companyId) && (!x.due || (hasCustomDate ? matchCustomPeriod(x.due) : inPeriod(x.due, p.month, p.year))))
     .sort((a, b) => a.due.localeCompare(b.due));
 
   const allRecs = db.receivables
-    .filter((x) => p.matchCompany(x.companyId) && (hasCustomDate ? matchCustomPeriod(x.due || x.date) : inPeriod(x.date, p.month, p.year)))
+    .filter((x) => p.matchCompany(x.companyId) && (!(x.due || x.date) || (hasCustomDate ? matchCustomPeriod(x.due || x.date) : inPeriod(x.date || x.due, p.month, p.year))))
     .sort((a, b) => a.date.localeCompare(b.date));
 
   // Estatísticas de Contas a Pagar
@@ -244,7 +254,8 @@ function Finance() {
               </tbody>
             </table>
             <div className="p-2 border-t">
-              <Button variant="ghost" size="sm" onClick={() => update((d) => { d.payables.push({ id: uid(), name: "", companyId: defCo, value: 0, due: today, category: getCats(defCo)[0]?.value ?? "Geral", type: "Despesa", paid: false }); })}>
+              <Button variant="ghost" size="sm" disabled={needCompany} title={needCompany ? "Selecione uma empresa no filtro" : undefined} onClick={() => {
+ const id = uid(); update((d) => { d.payables.push({ id, name: "", companyId: defCo, value: 0, due: defaultDate, category: getCats(defCo)[0]?.value ?? "Geral", type: "Despesa", paid: false }); }); }}>
                 <Plus className="size-4 mr-1" /> Nova conta a pagar
               </Button>
             </div>
@@ -320,7 +331,8 @@ function Finance() {
               </tbody>
             </table>
             <div className="p-2 border-t">
-              <Button variant="ghost" size="sm" onClick={() => update((d) => { d.receivables.push({ id: uid(), client: "", companyId: defCo, date: today, value: 0, due: today, paid: false, category: getRcats(defCo)[0]?.value ?? "" }); })}>
+              <Button variant="ghost" size="sm" disabled={needCompany} title={needCompany ? "Selecione uma empresa no filtro" : undefined} onClick={() => {
+ const id = uid(); update((d) => { d.receivables.push({ id, client: "", companyId: defCo, date: defaultDate, value: 0, due: defaultDate, paid: false, category: getRcats(defCo)[0]?.value ?? "" }); }); }}>
                 <Plus className="size-4 mr-1" /> Novo recebimento
               </Button>
             </div>

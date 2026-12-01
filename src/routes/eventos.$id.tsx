@@ -56,7 +56,7 @@ function EventPage() {
   const ops = <T extends { id: string }>(k: ListKey, blank: () => Omit<T, "id">) => ({
     rows: (e[k] ?? []) as unknown as T[],
     onChange: (rid: string, fn: (r: T) => void) => set((ev) => { const r = (ev[k] as unknown as T[]).find((x) => x.id === rid); if (r) fn(r); }),
-    onAdd: () => set((ev) => { if (!ev[k]) (ev[k] as unknown) = []; (ev[k] as unknown[]).push({ id: uid(), ...blank() }); }),
+    onAdd: () => { const id = uid(); set((ev) => { if (!ev[k]) (ev[k] as unknown) = []; (ev[k] as unknown[]).push({ id, ...blank() }); }); },
     onRemove: (rid: string) => set((ev) => { (ev[k] as { id: string }[]) = (ev[k] as { id: string }[]).filter((x) => x.id !== rid) as never; }),
   });
   const n = <T,>(key: keyof T) => (r: T, st: (fn: (r: T) => void) => void) => <Num value={r[key] as number} onChange={(v) => st((x) => { (x[key] as number) = v; })} />;
