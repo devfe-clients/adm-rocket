@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Plus, X, Download, RotateCcw } from "lucide-react";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, collection, getDocs } from "firebase/firestore";
 import { toast } from "sonner";
 import { firestore } from "@/services/firebase";
 import type { DB } from "@/lib/types";
@@ -22,16 +22,96 @@ export const Route = createFileRoute("/configuracoes")({
   component: SettingsPage,
 });
 
+function formatBackupLabel(id: string): string {
+  const m = id.match(/^backup-(\d{4})-(\d{2})-(\d{2})(?:-(\d{2}))?$/);
+  if (!m) return id;
+  const [, yStr, mStr, dStr, hStr] = m;
+  const year = parseInt(yStr!, 10);
+  const month = parseInt(mStr!, 10) - 1;
+  const day = parseInt(dStr!, 10);
+  const hour = hStr !== undefined ? parseInt(hStr, 10) : null;
+
+  const now = new Date();
+  const isToday =
+    now.getFullYear() === year &&
+    now.getMonth() === month &&
+    now.getDate() === day;
+
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  const isYesterday =
+    yesterday.getFullYear() === year &&
+    yesterday.getMonth() === month &&
+    yesterday.getDate() === day;
+
+  const meses = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
+  ];
+
+  const padDay = String(day).padStart(2, "0");
+  const padMonth = String(month + 1).padStart(2, "0");
+
+  if (isToday) {
+    return hour !== null
+      ? `Backup das ${hour}h de hoje (${padDay}/${padMonth})`
+      : `Backup de hoje (${padDay}/${padMonth})`;
+  }
+
+  if (isYesterday) {
+    return hour !== null
+      ? `Backup das ${hour}h de ontem (${padDay}/${padMonth})`
+      : `Backup de ontem (${padDay}/${padMonth})`;
+  }
+
+  const mesNome = meses[month] ?? mStr;
+  return hour !== null
+    ? `Backup das ${hour}h do dia ${day} de ${mesNome} de ${year}`
+    : `Backup do dia ${day} de ${mesNome} de ${year}`;
+}
+
 function SettingsPage() {
   const { db, update, isDirector } = useStore();
   const [cat, setCat] = useState("");
   const [co, setCo] = useState("");
   const [rc, setRc] = useState("");
   const [selCo, setSelCo] = useState<string>("geral");
-    const [backingUp, setBackingUp] = useState(false);
-    const [restoring, setRestoring] = useState(false);
-    const [backupIdToRestore, setBackupIdToRestore] = useState("backup-2026-12-08-10");
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [backupIdToRestore, setBackupIdToRestore] = useState<string>("");
+  const [availableBackups, setAvailableBackups] = useState<string[]>([]);
+  const [loadingBackups, setLoadingBackups] = useState(false);
+
+  useEffect(() => {
+    if (dataProvider !== "firebase" || !isDirector) return;
+    let active = true;
+    setLoadingBackups(true);
+    getDocs(collection(firestore, "rocket-gestao"))
+      .then((snap) => {
+        if (!active) return;
+        const ids = snap.docs
+          .map((d) => d.id)
+          .filter((id) => id.startsWith("backup-"))
+          .sort((a, b) => b.localeCompare(a));
+        setAvailableBackups(ids);
+        if (ids.length > 0) {
+          // Seleciona automaticamente o backup mais recente encontrado
+          setBackupIdToRestore(ids[0]!);
+        }
+      })
+      .catch((err) => {
+        console.warn("Aviso ao buscar lista de backups:", err);
+      })
+      .finally(() => {
+        if (active) setLoadingBackups(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isDirector]);
+
   if (!isDirector) return <NoAccess />;
+
   const s = db.settings;
 
     const baixarBackup = async () => {
@@ -68,8 +148,9 @@ function SettingsPage() {
       toast.error("Informe o identificador do backup.");
       return;
     }
+    const labelAmigavel = formatBackupLabel(id);
     const confirm = window.confirm(
-      `ATENÇÃO: Deseja restaurar a cópia "${id}"?\n\nIsso vai carregar os dados gravados nesse backup de volta para o sistema. Recomendamos baixar uma cópia de segurança antes.`
+      `ATENÇÃO: Deseja restaurar o "${labelAmigavel}"?\n\nIsso vai carregar os dados gravados nesse horário de volta para o sistema. Recomendamos baixar uma cópia de segurança antes.`
     );
     if (!confirm) return;
 
@@ -122,22 +203,31 @@ function SettingsPage() {
             </Button>
           </Row>
 
-          <Row label="Restaurar cópia do Firebase" hint="Carrega os dados de uma cópia de segurança salva no banco para o sistema.">
+          <Row label="Restaurar cópia do Firebase" hint="Escolha o horário e o dia que deseja restaurar. Os dados daquele momento voltam para o sistema.">
             <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto items-stretch sm:items-center">
-              <input
-                type="text"
+              <select
                 value={backupIdToRestore}
                 onChange={(e) => setBackupIdToRestore(e.target.value)}
-                placeholder="Ex.: backup-2026-12-08-10"
-                className="rounded-lg border bg-background px-3 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-primary/40"
-              />
+                disabled={loadingBackups || availableBackups.length === 0}
+                className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-[270px] max-w-full disabled:opacity-60"
+              >
+                {loadingBackups && <option value="">Carregando cópias disponíveis...</option>}
+                {!loadingBackups && availableBackups.length === 0 && (
+                  <option value="">Nenhuma cópia encontrada</option>
+                )}
+                {availableBackups.map((id) => (
+                  <option key={id} value={id}>
+                    {formatBackupLabel(id)}
+                  </option>
+                ))}
+              </select>
               <Button
                 variant="destructive"
-                disabled={restoring}
+                disabled={restoring || !backupIdToRestore}
                 onClick={() => void restaurarBackup()}
                 className="gap-1.5 text-xs whitespace-nowrap"
               >
-                <RotateCcw className="size-3.5" />
+                <RotateCcw className={`size-3.5 ${restoring ? "animate-spin" : ""}`} />
                 {restoring ? "Restaurando..." : "Restaurar backup"}
               </Button>
             </div>
