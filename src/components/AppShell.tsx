@@ -1,6 +1,6 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import { LayoutDashboard, CalendarDays, Wallet, Settings, Users, Rocket } from "lucide-react";
+import { LayoutDashboard, CalendarDays, Wallet, Settings, Users, Rocket, History } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { dataProvider } from "@/services/config";
@@ -11,6 +11,7 @@ const NAV = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, director: false },
   { to: "/eventos", label: "Eventos", icon: CalendarDays, director: false },
   { to: "/financeiro", label: "Financeiro", icon: Wallet, director: false },
+  { to: "/backup", label: "Backup", icon: History, director: false },
   { to: "/configuracoes", label: "Ajustes", icon: Settings, director: true },
   { to: "/usuarios", label: "Usuários", icon: Users, director: true },
 ] as const;
