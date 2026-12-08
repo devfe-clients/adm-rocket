@@ -301,7 +301,7 @@ function BackupPage() {
                   }
                 }}
                 disabled={loadingBackups || backupDays.length === 0}
-                className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-[160px] disabled:opacity-60"
+                className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-40 disabled:opacity-60"
               >
                 {loadingBackups && <option value="">Carregando...</option>}
                 {!loadingBackups && backupDays.length === 0 && (
@@ -319,7 +319,7 @@ function BackupPage() {
                 value={selectedBackupId}
                 onChange={(e) => setSelectedBackupId(e.target.value)}
                 disabled={loadingBackups || currentHours.length === 0}
-                className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-[130px] disabled:opacity-60"
+                className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-32.5 disabled:opacity-60"
               >
                 {currentHours.map((b) => (
                   <option key={b.id} value={b.id}>
