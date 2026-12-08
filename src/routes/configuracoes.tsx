@@ -197,43 +197,47 @@ function SettingsPage() {
       <PageHeader title="Configurações" />
             {dataProvider === "firebase" && (
         <Card title="Backup e restauração dos dados">
-          <Row label="Baixar cópia de segurança" hint="Gera um arquivo com tudo o que está salvo no servidor. Guarde no Drive ou no e-mail, de preferência toda sexta e no fechamento do mês.">
-            <Button variant="outline" disabled={backingUp} onClick={() => void baixarBackup()}>
-              <Download /> {backingUp ? "Gerando..." : "Baixar backup"}
-            </Button>
-          </Row>
-
-          <Row label="Restaurar cópia do Firebase" hint="Escolha o horário e o dia que deseja restaurar. Os dados daquele momento voltam para o sistema.">
-            <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto items-stretch sm:items-center">
-              <select
-                value={backupIdToRestore}
-                onChange={(e) => setBackupIdToRestore(e.target.value)}
-                disabled={loadingBackups || availableBackups.length === 0}
-                className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-[270px] max-w-full disabled:opacity-60"
-              >
-                {loadingBackups && <option value="">Carregando cópias disponíveis...</option>}
-                {!loadingBackups && availableBackups.length === 0 && (
-                  <option value="">Nenhuma cópia encontrada</option>
-                )}
-                {availableBackups.map((id) => (
-                  <option key={id} value={id}>
-                    {formatBackupLabel(id)}
-                  </option>
-                ))}
-              </select>
-              <Button
-                variant="destructive"
-                disabled={restoring || !backupIdToRestore}
-                onClick={() => void restaurarBackup()}
-                className="gap-1.5 text-xs whitespace-nowrap"
-              >
-                <RotateCcw className={`size-3.5 ${restoring ? "animate-spin" : ""}`} />
-                {restoring ? "Restaurando..." : "Restaurar backup"}
+          <div className="space-y-4">
+            <Row label="Baixar cópia de segurança" hint="Gera um arquivo com tudo o que está salvo no servidor. Guarde no Drive ou no e-mail, de preferência toda sexta e no fechamento do mês.">
+              <Button variant="outline" disabled={backingUp} onClick={() => void baixarBackup()}>
+                <Download /> {backingUp ? "Gerando..." : "Baixar backup"}
               </Button>
-            </div>
-          </Row>
+            </Row>
 
-          <p className="mt-3 text-xs text-muted-foreground">O sistema também guarda sozinho uma cópia por hora de uso dentro do Firebase.</p>
+            <div className="border-t pt-4">
+              <Row label="Restaurar cópia do Firebase" hint="Escolha o horário e o dia que deseja restaurar. Os dados daquele momento voltam para o sistema.">
+                <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto items-stretch sm:items-center">
+                  <select
+                    value={backupIdToRestore}
+                    onChange={(e) => setBackupIdToRestore(e.target.value)}
+                    disabled={loadingBackups || availableBackups.length === 0}
+                    className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-[270px] max-w-full disabled:opacity-60"
+                  >
+                    {loadingBackups && <option value="">Carregando cópias disponíveis...</option>}
+                    {!loadingBackups && availableBackups.length === 0 && (
+                      <option value="">Nenhuma cópia encontrada</option>
+                    )}
+                    {availableBackups.map((id) => (
+                      <option key={id} value={id}>
+                        {formatBackupLabel(id)}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="destructive"
+                    disabled={restoring || !backupIdToRestore}
+                    onClick={() => void restaurarBackup()}
+                    className="gap-1.5 text-xs whitespace-nowrap"
+                  >
+                    <RotateCcw className={`size-3.5 ${restoring ? "animate-spin" : ""}`} />
+                    {restoring ? "Restaurando..." : "Restaurar backup"}
+                  </Button>
+                </div>
+              </Row>
+            </div>
+
+            <p className="border-t pt-3 text-xs text-muted-foreground">O sistema também guarda sozinho uma cópia por hora de uso dentro do Firebase.</p>
+          </div>
         </Card>
       )}
       <Card title="Conferência de bar">
