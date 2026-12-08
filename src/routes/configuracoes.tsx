@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Plus, X, Download } from "lucide-react";
+import { Plus, X, Download, RotateCcw } from "lucide-react";
 import { doc, getDoc } from "firebase/firestore";
 import { toast } from "sonner";
 import { firestore } from "@/services/firebase";
@@ -29,6 +29,8 @@ function SettingsPage() {
   const [rc, setRc] = useState("");
   const [selCo, setSelCo] = useState<string>("geral");
     const [backingUp, setBackingUp] = useState(false);
+    const [restoring, setRestoring] = useState(false);
+    const [backupIdToRestore, setBackupIdToRestore] = useState("backup-2026-12-08-10");
   if (!isDirector) return <NoAccess />;
   const s = db.settings;
 
@@ -60,6 +62,48 @@ function SettingsPage() {
     }
   };
 
+  const restaurarBackup = async () => {
+    const id = backupIdToRestore.trim();
+    if (!id) {
+      toast.error("Informe o identificador do backup.");
+      return;
+    }
+    const confirm = window.confirm(
+      `ATENÇÃO: Deseja restaurar a cópia "${id}"?\n\nIsso vai carregar os dados gravados nesse backup de volta para o sistema. Recomendamos baixar uma cópia de segurança antes.`
+    );
+    if (!confirm) return;
+
+    setRestoring(true);
+    try {
+      const snap = await getDoc(doc(firestore, "rocket-gestao", id));
+      if (!snap.exists()) {
+        toast.error(`Backup "${id}" não foi encontrado no Firebase.`);
+        return;
+      }
+      const data = snap.data() as DB;
+      if (!data.companies || !Array.isArray(data.payables)) {
+        toast.error("O documento de backup selecionado não possui estrutura válida.");
+        return;
+      }
+
+      update((d) => {
+        d.companies = data.companies ?? d.companies;
+        d.events = data.events ?? d.events;
+        d.payables = data.payables ?? d.payables;
+        d.receivables = data.receivables ?? d.receivables;
+        d.settings = data.settings ?? d.settings;
+      });
+
+      const total = (data.payables?.length ?? 0) + (data.receivables?.length ?? 0) + (data.events?.length ?? 0);
+      toast.success(`Backup "${id}" restaurado com sucesso! (${total} registros recuperados).`, { duration: 12000 });
+    } catch (e) {
+      console.error("Erro ao restaurar backup:", e);
+      toast.error("Falha ao restaurar o backup do Firebase.");
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   const currentRevenueCats = selCo === "geral"
     ? (s.revenueCategories ?? [])
     : (s.companyRevenueCategories?.[selCo] ?? []);
@@ -71,12 +115,34 @@ function SettingsPage() {
     <div className="max-w-3xl space-y-4">
       <PageHeader title="Configurações" />
             {dataProvider === "firebase" && (
-        <Card title="Backup dos dados">
+        <Card title="Backup e restauração dos dados">
           <Row label="Baixar cópia de segurança" hint="Gera um arquivo com tudo o que está salvo no servidor. Guarde no Drive ou no e-mail, de preferência toda sexta e no fechamento do mês.">
             <Button variant="outline" disabled={backingUp} onClick={() => void baixarBackup()}>
               <Download /> {backingUp ? "Gerando..." : "Baixar backup"}
             </Button>
           </Row>
+
+          <Row label="Restaurar cópia do Firebase" hint="Carrega os dados de uma cópia de segurança salva no banco para o sistema.">
+            <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto items-stretch sm:items-center">
+              <input
+                type="text"
+                value={backupIdToRestore}
+                onChange={(e) => setBackupIdToRestore(e.target.value)}
+                placeholder="Ex.: backup-2026-12-08-10"
+                className="rounded-lg border bg-background px-3 py-1.5 text-xs font-mono outline-none focus:ring-2 focus:ring-primary/40"
+              />
+              <Button
+                variant="destructive"
+                disabled={restoring}
+                onClick={() => void restaurarBackup()}
+                className="gap-1.5 text-xs whitespace-nowrap"
+              >
+                <RotateCcw className="size-3.5" />
+                {restoring ? "Restaurando..." : "Restaurar backup"}
+              </Button>
+            </div>
+          </Row>
+
           <p className="mt-3 text-xs text-muted-foreground">O sistema também guarda sozinho uma cópia por hora de uso dentro do Firebase.</p>
         </Card>
       )}
