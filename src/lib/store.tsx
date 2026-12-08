@@ -7,17 +7,24 @@ import { seed, migrate } from "@/services/seed";
 import { AuthContext } from "@/services/auth";
 import { toast } from "sonner";
 
+export type SaveStatus = "idle" | "saving" | "saved" | "error";
+
 type Ctx = {
   db: DB;
   update: (fn: (db: DB) => void) => void;
   refresh: () => void;
   ready: boolean;
+  saveStatus: SaveStatus;
+  lastSavedAt: Date | null;
+  saveNow: () => Promise<void>;
 };
 const StoreCtx = createContext<Ctx | null>(null);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<DB>(seed);
   const [ready, setReady] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
 
   const pendingMutationsRef = useRef<((db: DB) => void)[]>([]);
   const isFlushingRef = useRef(false);
@@ -51,6 +58,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    setSaveStatus("saving");
     try {
       if (repo.update) {
         await repo.update(compositeMutation);
@@ -60,15 +68,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         repo.save(next);
       }
       failuresRef.current = 0;
+      setLastSavedAt(new Date());
+      setSaveStatus("saved");
       toast.dismiss("sync-error");
     } catch (err) {
       const code = (err as { code?: string })?.code ?? "";
       console.error("Erro ao sincronizar com Firebase:", code, err);
+      setSaveStatus("error");
       if (code === "permission-denied" || code === "invalid-argument") {
-        // Tentar de novo nunca vai funcionar e travaria todas as edições seguintes.
         failuresRef.current = 0;
         setDb(migrate(repo.load()));
-        toast.error(`Alteração recusada pelo servidor (${code}). A tela voltou ao que está salvo. Se estava excluindo vários itens, faça em partes.`, { id: "sync-error", duration: 15000 });
+        toast.error(`Alteração recusada pelo servidor (${code}). A tela voltou ao que está salvo.`, { id: "sync-error", duration: 15000 });
       } else {
         failuresRef.current += 1;
         pendingMutationsRef.current = [...batch, ...pendingMutationsRef.current];
@@ -89,7 +99,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let unsub: (() => void) | undefined;
     if (repo.subscribe) {
       unsub = repo.subscribe((remoteDb) => {
-        // Se houver digitação ou envio em andamento, não deixa o Firebase sobrescrever a tela
         if (pendingMutationsRef.current.length > 0 || isFlushingRef.current) {
           return;
         }
@@ -105,7 +114,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         })
         .catch((e) => {
           console.error("Falha ao hidratar Firebase:", e);
-          // Não cai para dados de exemplo: a tela abriria vazia como se tudo tivesse sumido
           toast.error("Não foi possível carregar os dados. Recarregue a página; nada foi apagado.");
         });
     } else {
@@ -113,8 +121,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setReady(true);
     }
 
-    const handleBeforeUnload = () => {
-      void flush();
+    //trava do navegador: se fechar a aba enquanto há envio pendente, bloqueia a saída
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (pendingMutationsRef.current.length > 0 || isFlushingRef.current) {
+        void flush();
+        e.preventDefault();
+        e.returnValue = "";
+        return "";
+      }
+      return undefined;
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
 
@@ -126,26 +141,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const update = (fn: (db: DB) => void) => {
-  if (!ready) { toast.error("Dados ainda não carregados. Nada foi salvo."); return; }    // 1. Atualização visual instantânea
+    if (!ready) { toast.error("Dados ainda não carregados. Nada foi salvo."); return; }
+    setSaveStatus("saving");
     setDb((prev) => {
       const optimistic = structuredClone(prev);
       fn(optimistic);
       return optimistic;
     });
 
-    // 2. Acumula a ação na fila (não descarta nada do que foi selecionado ou digitado)
     pendingMutationsRef.current.push(fn);
 
-    // 3. Salva em 800ms ou imediatamente ao sair da tela/trocar de aba
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     timeoutRef.current = setTimeout(() => {
       void flush();
     }, 800);
   };
 
+  const saveNow = async () => {
+    await flush();
+  };
+
   const refresh = () => setDb(migrate(getRepository().load()));
 
-  return <StoreCtx.Provider value={{ db, update, refresh, ready }}>{children}</StoreCtx.Provider>;
+  return (
+    <StoreCtx.Provider value={{ db, update, refresh, ready, saveStatus, lastSavedAt, saveNow }}>
+      {children}
+    </StoreCtx.Provider>
+  );
 }
 
 export function useStore() {

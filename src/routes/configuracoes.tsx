@@ -70,6 +70,70 @@ function formatBackupLabel(id: string): string {
     : `Backup do dia ${day} de ${mesNome} de ${year}`;
 }
 
+interface BackupDayGroup {
+  dateKey: string;
+  dateLabel: string;
+  backups: { id: string; hourLabel: string }[];
+}
+
+function groupBackupsByDay(ids: string[]): BackupDayGroup[] {
+  const groups: Record<string, BackupDayGroup> = {};
+  const order: string[] = [];
+
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const meses = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
+  ];
+
+  for (const id of ids) {
+    const m = id.match(/^backup-(\d{4})-(\d{2})-(\d{2})(?:-(\d{2}))?$/);
+    if (!m) {
+      const key = "outros";
+      if (!groups[key]) {
+        groups[key] = { dateKey: key, dateLabel: "Outras cópias", backups: [] };
+        order.push(key);
+      }
+      groups[key].backups.push({ id, hourLabel: id });
+      continue;
+    }
+
+    const [, yStr, mStr, dStr, hStr] = m;
+    const year = parseInt(yStr!, 10);
+    const month = parseInt(mStr!, 10) - 1;
+    const day = parseInt(dStr!, 10);
+    const hour = hStr !== undefined ? parseInt(hStr, 10) : null;
+    const dateKey = `${yStr}-${mStr}-${dStr}`;
+
+    if (!groups[dateKey]) {
+      const isToday =
+        now.getFullYear() === year &&
+        now.getMonth() === month &&
+        now.getDate() === day;
+
+      const yesterday = new Date(now);
+      yesterday.setDate(yesterday.getDate() - 1);
+      const isYesterday =
+        yesterday.getFullYear() === year &&
+        yesterday.getMonth() === month &&
+        yesterday.getDate() === day;
+
+      let dateLabel = `${day} de ${meses[month] ?? mStr} de ${year}`;
+      if (isToday) dateLabel = `Hoje (${pad(day)}/${pad(month + 1)})`;
+      else if (isYesterday) dateLabel = `Ontem (${pad(day)}/${pad(month + 1)})`;
+
+      groups[dateKey] = { dateKey, dateLabel, backups: [] };
+      order.push(dateKey);
+    }
+
+    const hourLabel = hour !== null ? `${pad(hour)}:00 (${hour}h)` : "Cópia consolidada do dia";
+    groups[dateKey].backups.push({ id, hourLabel });
+  }
+
+  return order.map((k) => groups[k]!);
+}
+
 function SettingsPage() {
   const { db, update, isDirector } = useStore();
   const [cat, setCat] = useState("");
@@ -78,9 +142,14 @@ function SettingsPage() {
   const [selCo, setSelCo] = useState<string>("geral");
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  const [backupIdToRestore, setBackupIdToRestore] = useState<string>("");
+  const [selectedDateKey, setSelectedDateKey] = useState<string>("");
+  const [selectedBackupId, setSelectedBackupId] = useState<string>("");
   const [availableBackups, setAvailableBackups] = useState<string[]>([]);
   const [loadingBackups, setLoadingBackups] = useState(false);
+
+  const backupDays = groupBackupsByDay(availableBackups);
+  const activeDay = backupDays.find((d) => d.dateKey === selectedDateKey) ?? backupDays[0];
+  const currentHours = activeDay ? activeDay.backups : [];
 
   useEffect(() => {
     if (dataProvider !== "firebase" || !isDirector) return;
@@ -94,9 +163,12 @@ function SettingsPage() {
           .filter((id) => id.startsWith("backup-"))
           .sort((a, b) => b.localeCompare(a));
         setAvailableBackups(ids);
-        if (ids.length > 0) {
-          // Seleciona automaticamente o backup mais recente encontrado
-          setBackupIdToRestore(ids[0]!);
+        const parsed = groupBackupsByDay(ids);
+        if (parsed.length > 0 && parsed[0]) {
+          setSelectedDateKey(parsed[0].dateKey);
+          if (parsed[0].backups[0]) {
+            setSelectedBackupId(parsed[0].backups[0].id);
+          }
         }
       })
       .catch((err) => {
@@ -143,9 +215,9 @@ function SettingsPage() {
   };
 
   const restaurarBackup = async () => {
-    const id = backupIdToRestore.trim();
+    const id = selectedBackupId.trim();
     if (!id) {
-      toast.error("Informe o identificador do backup.");
+      toast.error("Selecione um horário de backup para restaurar.");
       return;
     }
     const labelAmigavel = formatBackupLabel(id);
@@ -158,7 +230,7 @@ function SettingsPage() {
     try {
       const snap = await getDoc(doc(firestore, "rocket-gestao", id));
       if (!snap.exists()) {
-        toast.error(`Backup "${id}" não foi encontrado no Firebase.`);
+        toast.error(`Backup "${id}" não foi encontrado no Banco.`);
         return;
       }
       const data = snap.data() as DB;
@@ -179,7 +251,7 @@ function SettingsPage() {
       toast.success(`Backup "${id}" restaurado com sucesso! (${total} registros recuperados).`, { duration: 12000 });
     } catch (e) {
       console.error("Erro ao restaurar backup:", e);
-      toast.error("Falha ao restaurar o backup do Firebase.");
+      toast.error("Falha ao restaurar o backup do Banco.");
     } finally {
       setRestoring(false);
     }
@@ -205,27 +277,50 @@ function SettingsPage() {
             </Row>
 
             <div className="border-t pt-4">
-              <Row label="Restaurar cópia do Firebase" hint="Escolha o horário e o dia que deseja restaurar. Os dados daquele momento voltam para o sistema.">
+              <Row label="Restaurar cópia do Banco" hint="Escolha o dia e o horário que deseja restaurar. Os dados daquele momento voltam para o sistema.">
                 <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto items-stretch sm:items-center">
+                  {/* Seletor 1: Dia */}
                   <select
-                    value={backupIdToRestore}
-                    onChange={(e) => setBackupIdToRestore(e.target.value)}
-                    disabled={loadingBackups || availableBackups.length === 0}
-                    className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-[270px] max-w-full disabled:opacity-60"
+                    value={selectedDateKey}
+                    onChange={(e) => {
+                      const k = e.target.value;
+                      setSelectedDateKey(k);
+                      const found = backupDays.find((d) => d.dateKey === k);
+                      if (found && found.backups[0]) {
+                        setSelectedBackupId(found.backups[0].id);
+                      }
+                    }}
+                    disabled={loadingBackups || backupDays.length === 0}
+                    className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-[160px] disabled:opacity-60"
                   >
-                    {loadingBackups && <option value="">Carregando cópias disponíveis...</option>}
-                    {!loadingBackups && availableBackups.length === 0 && (
-                      <option value="">Nenhuma cópia encontrada</option>
+                    {loadingBackups && <option value="">Carregando...</option>}
+                    {!loadingBackups && backupDays.length === 0 && (
+                      <option value="">Nenhuma data</option>
                     )}
-                    {availableBackups.map((id) => (
-                      <option key={id} value={id}>
-                        {formatBackupLabel(id)}
+                    {backupDays.map((d) => (
+                      <option key={d.dateKey} value={d.dateKey}>
+                        {d.dateLabel}
                       </option>
                     ))}
                   </select>
+
+                  {/* Seletor 2: Horário */}
+                  <select
+                    value={selectedBackupId}
+                    onChange={(e) => setSelectedBackupId(e.target.value)}
+                    disabled={loadingBackups || currentHours.length === 0}
+                    className="rounded-lg border bg-background px-3 py-2 text-xs font-medium outline-none focus:ring-2 focus:ring-primary/40 min-w-[130px] disabled:opacity-60"
+                  >
+                    {currentHours.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.hourLabel}
+                      </option>
+                    ))}
+                  </select>
+
                   <Button
                     variant="destructive"
-                    disabled={restoring || !backupIdToRestore}
+                    disabled={restoring || !selectedBackupId}
                     onClick={() => void restaurarBackup()}
                     className="gap-1.5 text-xs whitespace-nowrap"
                   >
@@ -236,7 +331,7 @@ function SettingsPage() {
               </Row>
             </div>
 
-            <p className="border-t pt-3 text-xs text-muted-foreground">O sistema também guarda sozinho uma cópia por hora de uso dentro do Firebase.</p>
+            <p className="border-t pt-3 text-xs text-muted-foreground">O sistema também guarda sozinho uma cópia por hora de uso dentro do Banco de Dados.</p>
           </div>
         </Card>
       )}

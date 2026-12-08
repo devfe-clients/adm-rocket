@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { Plus, Trash2, Calendar, CheckCircle2, Clock, AlertCircle, CalendarDays, Printer, X } from "lucide-react";
+import { Plus, Trash2, Calendar, CheckCircle2, Clock, AlertCircle, CalendarDays, Printer, X, Save, Check } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
 import { Num, PaidToggle, PeriodFilter, Sel, Txt, MONTHS } from "@/components/fields";
 import { Button } from "@/components/ui/button";
@@ -39,7 +39,7 @@ function formatDateBR(dateStr: string): string {
 const td = "p-1.5";
 
 function Finance() {
-  const { db, update, visibleCompanies } = useStore();
+  const { db, update, visibleCompanies, saveStatus, lastSavedAt, saveNow } = useStore();
   const p = usePeriod();
   const companies = visibleCompanies.filter((c) => c.id !== "eventos").map((c) => ({ value: c.id, label: c.short }));
   const defCo = p.company !== "all" ? p.company : (companies[0]?.value ?? db.companies[0]!.id);
@@ -169,14 +169,50 @@ function Finance() {
           )}
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => window.print()}
-          className="h-8 gap-1.5 text-xs font-medium ml-auto"
-        >
-          <Printer className="size-3.5 text-primary" /> Baixar PDF / Imprimir
-        </Button>
+        <div className="flex items-center gap-2 ml-auto">
+          {/* Indicador visual de salvamento */}
+          <div className="flex items-center text-xs">
+            {saveStatus === "saving" && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 font-medium border border-amber-500/20">
+                <span className="size-2 rounded-full bg-amber-500 animate-ping" />
+                Gravando...
+              </span>
+            )}
+            {saveStatus === "saved" && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-medium border border-emerald-500/20">
+                <Check className="size-3 text-emerald-600 dark:text-emerald-400" />
+                Salvo no servidor{lastSavedAt ? ` às ${lastSavedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}` : ""}
+              </span>
+            )}
+            {saveStatus === "error" && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-destructive/10 text-destructive font-medium border border-destructive/20">
+                <AlertCircle className="size-3" />
+                Erro ao salvar
+              </span>
+            )}
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void saveNow()}
+            disabled={saveStatus === "saving"}
+            className="h-8 gap-1.5 text-xs font-medium"
+            title="Força a gravação de todas as alterações imediatamente"
+          >
+            <Save className="size-3.5 text-primary" />
+            {saveStatus === "saving" ? "Salvando..." : "Salvar alterações"}
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.print()}
+            className="h-8 gap-1.5 text-xs font-medium"
+          >
+            <Printer className="size-3.5 text-primary" /> Baixar PDF / Imprimir
+          </Button>
+        </div>
       </div>
 
       <Tabs defaultValue="pagar">
